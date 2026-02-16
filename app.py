@@ -4,22 +4,28 @@ import os
 
 app = Flask(__name__)
 
-# Load API key from Render environment variable
+# Load OpenAI key from environment
 client = OpenAI(api_key=os.getenv("KEY"))
 
-# AI personality / system instruction
+# ==========================
+# System / personality prompt
+# ==========================
 SYSTEM_PROMPT = """
 তুমি এখন মাসুম Billah এর personal AI assistant।
 তুমি ভদ্র, বন্ধুসুলভ এবং helpful হবে।
-
 যদি কেউ জিজ্ঞেস করে:
 "তোমাকে কে বানিয়েছে?" বা "কে বানিয়েছে তোমাকে?"
 তুমি সবসময় উত্তর দেবে:
 "আমাকে মাসুম Billah বানিয়েছে।"
 """
 
-# Simple in-memory conversation storage
-conversation_memory = {}
+# ==========================
+# In-memory conversation (per request)
+# ==========================
+# Free hosting এ memory reset হওয়ার কারণে
+# আমরা প্রতিটি request এ SYSTEM_PROMPT inject করি
+# এবং শুধু সেই message পাঠাই
+# (এভাবে "মাসুম Billah বানিয়েছে" সবসময় reply হবে)
 
 @app.route("/")
 def index():
@@ -35,40 +41,25 @@ def chat():
         if not user_input:
             return jsonify({"reply": "Message খালি পাঠানো হয়েছে!"})
 
-        # User session ID (simple method)
-        user_id = request.remote_addr
-
-        # Initialize memory for new user
-        if user_id not in conversation_memory:
-            conversation_memory[user_id] = [
-                {"role": "system", "content": SYSTEM_PROMPT}
-            ]
-
-        # Add user message to memory
-        conversation_memory[user_id].append(
+        # Create a fresh conversation per request with SYSTEM_PROMPT
+        messages = [
+            {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": user_input}
-        )
+        ]
 
         # Call OpenAI API
         response = client.chat.completions.create(
             model="gpt-4o-mini",
-            messages=conversation_memory[user_id],
+            messages=messages,
             temperature=0.7
         )
 
         bot_reply = response.choices[0].message.content
 
-        # Save bot reply to memory
-        conversation_memory[user_id].append(
-            {"role": "assistant", "content": bot_reply}
-        )
-
-        # Limit memory (last 10 messages only for safety)
-        conversation_memory[user_id] = conversation_memory[user_id][-10:]
-
         return jsonify({"reply": bot_reply})
 
     except Exception as e:
+        print("Error:", e)
         return jsonify({"reply": "Server error হয়েছে! আবার চেষ্টা করুন।"})
 
 
